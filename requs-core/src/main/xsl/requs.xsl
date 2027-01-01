@@ -272,7 +272,7 @@
       <xsl:value-of select="number"/>
       <xsl:text>. </xsl:text>
       <xsl:call-template name="signature">
-        <xsl:with-param name="bindings" select="../../bindings"/>
+        <xsl:with-param name="bindings" select="ancestor::method[1]/bindings"/>
         <xsl:with-param name="home" select="."/>
       </xsl:call-template>
       <xsl:apply-templates select="info/informal"/>
