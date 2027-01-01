@@ -6,7 +6,9 @@ package org.requs;
 
 import java.io.StringReader;
 import java.io.StringWriter;
-import java.nio.file.Paths;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Objects;
 import javax.xml.parsers.DocumentBuilderFactory;
 import javax.xml.transform.TransformerFactory;
 import javax.xml.transform.stream.StreamResult;
@@ -18,6 +20,8 @@ import org.hamcrest.MatcherAssert;
 import org.hamcrest.Matchers;
 import org.junit.jupiter.api.Test;
 import org.w3c.dom.Document;
+import org.w3c.dom.Node;
+import org.w3c.dom.NodeList;
 import org.xml.sax.InputSource;
 
 /**
@@ -28,7 +32,24 @@ import org.xml.sax.InputSource;
 final class ReportLinksTest {
 
     @Test
+    void resolvesBindingsInMainSteps() throws Exception {
+        MatcherAssert.assertThat(
+            "The main step should link its exact bindings",
+            ReportLinksTest.links("not(ancestor::*[@class='exception'])"),
+            Matchers.containsInAnyOrder("vault=#Vault", "file=#File", "key=#Key")
+        );
+    }
+
+    @Test
     void resolvesBindingsInAlternateSteps() throws Exception {
+        MatcherAssert.assertThat(
+            "The alternate step should link its exact bindings",
+            ReportLinksTest.links("ancestor::*[@class='exception']"),
+            Matchers.containsInAnyOrder("vault=#Vault", "file=#File", "key=#Key")
+        );
+    }
+
+    private static List<String> links(final String flow) throws Exception {
         final String spec = String.join(
             "",
             "<spec><types>",
@@ -50,33 +71,41 @@ final class ReportLinksTest {
             "<args><arg>key</arg></args></step></steps>",
             "</exception></exceptions></step></steps></method></methods></spec>"
         );
-        final StringWriter report = new StringWriter();
-        TransformerFactory.newInstance().newTransformer(
-            new StreamSource(Paths.get("src/main/xsl/requs.xsl").toFile())
-        ).transform(new StreamSource(new StringReader(spec)), new StreamResult(report));
         final DocumentBuilderFactory parser = DocumentBuilderFactory.newInstance();
         parser.setNamespaceAware(true);
-        final Document html = parser.newDocumentBuilder().parse(
-            new InputSource(new StringReader(report.toString()))
-        );
+        final Document html;
+        try (
+            StringReader source = new StringReader(spec);
+            StringWriter report = new StringWriter()
+        ) {
+            TransformerFactory.newInstance().newTransformer(
+                new StreamSource(
+                    Objects.requireNonNull(
+                        ReportLinksTest.class.getResource("/org/requs/requs.xsl")
+                    ).toExternalForm()
+                )
+            ).transform(new StreamSource(source), new StreamResult(report));
+            try (StringReader rendered = new StringReader(report.toString())) {
+                html = parser.newDocumentBuilder().parse(new InputSource(rendered));
+            }
+        }
         final XPath xpath = XPathFactory.newInstance().newXPath();
-        final String steps = "//*[local-name()='div' and @class='step']";
-        final String links = "/*[local-name()='a'][@href='#Vault' or @href='#File' or @href='#Key']";
-        MatcherAssert.assertThat(
-            "The main step should link its three bindings",
-            xpath.evaluate(
-                String.format("count(%s[not(ancestor::*[@class='exception'])]%s)", steps, links),
-                html, XPathConstants.NUMBER
+        final NodeList nodes = (NodeList) xpath.evaluate(
+            String.format(
+                "//*[local-name()='div' and @class='step'][%s]/*[local-name()='a']", flow
             ),
-            Matchers.equalTo(3.0)
+            html, XPathConstants.NODESET
         );
-        MatcherAssert.assertThat(
-            "The alternate step should link the same three bindings",
-            xpath.evaluate(
-                String.format("count(%s[ancestor::*[@class='exception']]%s)", steps, links),
-                html, XPathConstants.NUMBER
-            ),
-            Matchers.equalTo(3.0)
-        );
+        final List<String> pairs = new ArrayList<>(3);
+        for (int idx = 0; idx < nodes.getLength(); ++idx) {
+            final Node node = nodes.item(idx);
+            pairs.add(
+                String.format(
+                    "%s=%s", node.getTextContent(),
+                    node.getAttributes().getNamedItem("href").getNodeValue()
+                )
+            );
+        }
+        return pairs;
     }
 }
