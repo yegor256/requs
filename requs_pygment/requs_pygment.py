@@ -13,7 +13,7 @@ class RequsLexer(RegexLexer):
     aliases = ['requs']
     tokens = {
         'root': [
-            (r'"""[\n.]+"""', Text),
+            (r'"""(?s:.+?)"""', Text),
             (r'"[^"]+"', String),
             (
                 r'\b(includes|requires|contains|actor|needs|means|using|of|with|when|must|is|a|(T|t)he|as|where|and)\b',
